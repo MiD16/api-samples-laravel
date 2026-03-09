@@ -1,0 +1,77 @@
+services:
+  store-service:
+    build:
+      context: .
+      dockerfile: .devcontainer/Dockerfile
+    container_name: store-service
+    restart: unless-stopped
+    ports:
+      - "9000:9000"       # PHP-FPM
+    volumes:
+      - .:/var/www/html
+    environment:
+      DB_CONNECTION: mysql
+      DB_HOST: store-db
+      DB_PORT: 3306
+      DB_DATABASE: my_store_service
+      DB_USERNAME: store_service
+      DB_PASSWORD: dummy_password
+    depends_on:
+      store-db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      rabbitmq:
+        condition: service_started
+
+  nginx:
+    image: nginx:alpine
+    container_name: store-nginx
+    ports:
+      - "8080:80"
+    volumes:
+      - .:/var/www/html:cached
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf
+      - ./nginx/wait-for-store-service.sh:/wait-for-store-service.sh
+    depends_on:
+      - store-service
+    command: ["/wait-for-store-service.sh"]
+
+  store-db:
+    image: mysql:8.0
+    container_name: store-db
+    environment:
+      MYSQL_ROOT_PASSWORD: dummy_password
+      MYSQL_DATABASE: my_store_service
+      MYSQL_USER: store_service
+      MYSQL_PASSWORD: dummy_password
+    ports:
+      - "3306:3306"
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "store_service", "-pdummy_password"]
+      interval: 5s
+      retries: 10
+      timeout: 5s
+
+  redis:
+    image: redis:7-alpine # Updated to a stable, lightweight version
+    container_name: store-redis
+    ports:
+      - "6379:6379"
+    restart: unless-stopped
+
+  adminer:
+    image: adminer:latest
+    container_name: store-adminer
+    restart: unless-stopped
+    ports:
+      - "8081:8080"
+    environment:
+      ADMINER_DEFAULT_SERVER: store-db
+    depends_on:
+      - store-db
+
+volumes:
+  db_data:
